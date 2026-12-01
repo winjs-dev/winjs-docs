@@ -397,6 +397,52 @@ export default {
 };
 ```
 
+## chunkErrorReload <Badge type="tip" text=">=1.1.3" />
+
+- **类型**：`boolean | { maxReloads?: number; windowMs?: number; matchSrc?: string; debug?: boolean; cacheBust?: boolean }`
+- **默认值**：`false`
+- **环境**：仅生产构建注入
+
+开启 Chunk 加载失败自动恢复兜底。覆盖式发布删除旧内容 hash 文件后，持有旧版页面的客户端（APP WebView 缓存的 `index.html`、内存中未关闭的会话）按旧 hash 请求 chunk 得到 404，表现为路由切换失败或白屏。开启后，框架会在 HTML `<head>` 内联注入一份兜底脚本，捕获这类失败并自动带随机参数刷新当前页面——刷新后拿到新版 HTML 与资源，用户无感知恢复。
+
+三条检测通道：
+
+1. `<script>` / `<link>` 资源加载失败（入口 bundle、CSS chunk 404）；
+2. `unhandledrejection`（动态 `import()` 失败，Vite 原生 ESM 的 `Failed to fetch dynamically imported module` 等文案同样识别）；
+3. `router.onError`（vue / vue2 渲染器内置注册，路由懒加载 chunk 失败自动转接）。
+
+防误伤与防死循环机制：仅识别 chunk 类失败（webpack 报错文案、`ChunkLoadError`、同源 `.js/.mjs/.css` 资源），跨域第三方脚本失败、图片失败、离线场景不触发；刷新次数按滑动窗口限制，默认 10 分钟内最多 3 次，超限停止并输出警告；同一次失败的资源 error 与 rejection 双通道触发只决策一次。
+
+```js
+export default {
+  chunkErrorReload: true,
+};
+```
+
+细粒度配置：
+
+```js
+export default {
+  chunkErrorReload: {
+    // 滑动窗口内允许的最大自动刷新次数，默认 3
+    maxReloads: 3,
+    // 滑动窗口时长（毫秒），窗口过后计数清零，默认 600000（10 分钟）
+    windowMs: 600000,
+    // 自定义资源 URL 判定（正则 source 字符串），publicPath 指向 CDN 域时使用；
+    // 不传时仅识别同源 .js/.mjs/.css 资源
+    matchSrc: 'cdn\\.example\\.com',
+    // 调试开关，开启后向 console 输出决策过程
+    debug: false,
+    // 刷新时对当前 URL 追加/替换随机参数 _winjs_cr_ 强制绕过 HTTP 缓存（默认开启），
+    // 不依赖 index.html 的 Cache-Control: no-cache 是否被 WebView 正确遵守；
+    // 对未知 query 参数敏感的网关场景可设为 false 回退纯 reload
+    cacheBust: true,
+  },
+};
+```
+
+配套要求：兜底生效的前提是发布侧尽量保留旧版本文件、`index.html` 使用 `Cache-Control: no-cache`（协商缓存）。全局运行时 API 挂在 `window.__winjsChunkFallback__`，应用代码可通过 `setOnReload(fn)` 注入刷新前埋点回调，`handleRouterError(err)` 供 react/svelte 等未内置转接的渲染器自行在 `router.onError` 中接入。
+
 ## clientLoader
 
 - **类型**：`{}`

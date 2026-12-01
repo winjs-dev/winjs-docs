@@ -391,6 +391,55 @@ export default {
 };
 ```
 
+## chunkErrorReload <Badge type="tip" text=">=1.1.3" />
+
+- **Type**: `boolean | { maxReloads?: number; windowMs?: number; matchSrc?: string; debug?: boolean; cacheBust?: boolean }`
+- **Default**: `false`
+- **Env**: injected in production builds only
+
+Enable the chunk-load-failure auto-recovery fallback. After an overwriting deploy removes old content-hash files, clients holding a stale page (an APP WebView cached `index.html`, or an in-memory SPA session that was never closed) request chunks by the old hash and get 404s, which show up as broken route transitions or a blank screen. When enabled, the framework inlines a fallback script into the HTML `<head>` that catches these failures and automatically reloads the current page with a random query parameter — after the reload the browser fetches the new HTML and assets, and the user recovers without noticing anything.
+
+Three detection channels:
+
+1. `<script>` / `<link>` resource load failures (entry bundle and CSS chunk 404s);
+2. `unhandledrejection` (dynamic `import()` failures; native-ESM messages such as `Failed to fetch dynamically imported module` are recognized as well);
+3. `router.onError` (registered by the vue / vue2 renderers out of the box; route-level lazy chunk failures are forwarded automatically).
+
+Misfire protection and loop protection: only chunk-class failures are recognized (webpack error messages, `ChunkLoadError`, same-origin `.js/.mjs/.css` resources); failures of cross-origin third-party scripts, images, and offline scenarios never trigger a reload. Reloads are limited by a sliding window — at most 3 per 10 minutes by default — and the fallback stops with a warning once the limit is reached. When a single failure fires both the resource-error and rejection channels, only one decision is made.
+
+```js
+export default {
+  chunkErrorReload: true,
+};
+```
+
+Fine-grained options:
+
+```js
+export default {
+  chunkErrorReload: {
+    // Maximum automatic reloads within the sliding window, default 3
+    maxReloads: 3,
+    // Sliding window duration in ms; the counter resets when the window expires.
+    // Default 600000 (10 minutes)
+    windowMs: 600000,
+    // Custom resource URL check (RegExp source string), for apps whose publicPath
+    // points to a CDN domain. When omitted, only same-origin .js/.mjs/.css
+    // resources are recognized
+    matchSrc: 'cdn\\.example\\.com',
+    // Debug switch; prints the decision process to the console when enabled
+    debug: false,
+    // Append/replace a random `_winjs_cr_` query parameter on reload to force a
+    // cache bypass (enabled by default), so recovery does not depend on whether
+    // the WebView honors `Cache-Control: no-cache` on index.html. Set to false
+    // to fall back to a plain reload on gateways sensitive to unknown params
+    cacheBust: true,
+  },
+};
+```
+
+Companion requirements: for the fallback to work, the deploy pipeline should keep old versioned files around, and `index.html` should be served with `Cache-Control: no-cache` (revalidation). The runtime API is exposed as `window.__winjsChunkFallback__`; app code may call `setOnReload(fn)` to inject a pre-reload analytics callback, and `handleRouterError(err)` lets renderers without built-in forwarding (react / svelte) hook the fallback up manually via `router.onError`.
+
 ## clientLoader
 
 - **Type**: `{}`
