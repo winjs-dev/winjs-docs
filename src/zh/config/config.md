@@ -414,7 +414,7 @@ export default {
 防误伤与防死循环机制：仅识别 chunk 类失败（webpack 报错文案、`ChunkLoadError`、同源 `.js/.mjs/.css` 资源），跨域第三方脚本失败、图片失败、离线场景不触发；刷新次数按滑动窗口限制，默认 10 分钟内最多 3 次，超限停止并输出警告；同一次失败的资源 error 与 rejection 双通道触发只决策一次。
 
 鉴权参数回补：很多 H5 的鉴权 `token` 只在入口链接上（如 APP WebView 打开
-`/index?token=xxx#/home`），SPA pushState/清洗后子页面 URL 已无 token——此时自愈刷新子页会让入口鉴权逻辑失效。兜底脚本内联在 `<head>` 最前，比业务代码更早执行，install 时即捕获文档加载时的入口 URL（早于任何清洗与路由导航，token 仍在）；配置 `reloadParams` 白名单后，自愈导航会把当前 URL 缺失的白名单参数从入口快照补回：`/sub` → `/sub?token=xxx&_winjs_cr_=…`，当前页保留的同时鉴权材料恢复。注意两点：默认不回补（入口参数可能含一次性凭证如 OAuth `code`，盲目回填会改变重入行为）；token 仅由接口下发、从未出现在 URL 的场景无法回补，需用 `onReload` 取消自动刷新并自行携带鉴权上下文刷新。
+`/index?token=xxx#/home`），SPA pushState/清洗后子页面 URL 已无 token——此时自愈刷新子页会让入口鉴权逻辑失效。兜底脚本内联在 `<head>` 最前，比业务代码更早执行，install 时即捕获文档加载时的入口 URL（早于任何清洗与路由导航，token 仍在）；配置 `reloadParams` 白名单后，自愈导航会把当前 URL 缺失的白名单参数从入口快照补回：`/sub` → `/sub?token=xxx&_winjs_cr_=…`，当前页保留的同时鉴权材料恢复。注意两点：默认不回补（入口参数可能含一次性凭证如 OAuth `code`，盲目回填会改变重入行为）；token 仅由接口下发、从未出现在 URL 的场景无法回补，需用 `onReload` 取消自动刷新并自行携带鉴权上下文刷新。该参数需 **winjs ≥ 1.1.4**。
 
 ```js
 export default {
@@ -444,7 +444,7 @@ export default {
     // 清洗/pushState）回补当前 URL 缺失的白名单参数。典型场景：入口链接带 token、
     // 子页面 URL 无 token，直接刷新会丢鉴权导致入口逻辑异常。如 ['token']；
     // 'all' 回补全部缺失参数；默认 [] 不回补（入口参数可能含一次性凭证如
-    // OAuth code，盲目回填会改变重入行为，须显式声明）
+    // OAuth code，盲目回填会改变重入行为，须显式声明）。需 winjs ≥ 1.1.4
     reloadParams: ['token'],
   },
 };
