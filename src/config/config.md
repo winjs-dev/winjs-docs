@@ -393,7 +393,7 @@ export default {
 
 ## chunkErrorReload <Badge type="tip" text=">=1.1.3" />
 
-- **Type**: `boolean | { maxReloads?: number; windowMs?: number; matchSrc?: string; debug?: boolean; cacheBust?: boolean }`
+- **Type**: `boolean | { maxReloads?: number; windowMs?: number; matchSrc?: string; debug?: boolean; cacheBust?: boolean; reloadParams?: string[] | 'all' }`
 - **Default**: `false`
 - **Env**: injected in production builds only
 
@@ -406,6 +406,8 @@ Three detection channels:
 3. `router.onError` (registered by the vue / vue2 renderers out of the box; route-level lazy chunk failures are forwarded automatically).
 
 Misfire protection and loop protection: only chunk-class failures are recognized (webpack error messages, `ChunkLoadError`, same-origin `.js/.mjs/.css` resources); failures of cross-origin third-party scripts, images, and offline scenarios never trigger a reload. Reloads are limited by a sliding window — at most 3 per 10 minutes by default — and the fallback stops with a warning once the limit is reached. When a single failure fires both the resource-error and rejection channels, only one decision is made.
+
+Auth param grafting: many H5 apps carry the auth `token` only on the entry link (e.g. an APP WebView opening `/index?token=xxx#/home`); after pushState/cleanup the sub-page URL no longer has it, so a plain self-heal reload of a sub-page would lose auth and break the entry flow. The fallback script is inlined at the very top of `<head>` and runs before any app code, so at install time it captures the document's entry URL (before any cleanup or route navigation — the token is still there). With a `reloadParams` whitelist configured, the self-heal navigation grafts missing whitelisted params from that snapshot onto the current URL: `/sub` → `/sub?token=xxx&_winjs_cr_=…`, keeping the current page while restoring auth material. Two caveats: nothing is grafted by default (entry params may include one-time credentials like OAuth `code`; blindly re-adding them would change re-entry behavior); and tokens that never appear in the URL (fetched via API into memory only) cannot be grafted — cancel the auto reload via `onReload` and reload with the auth context yourself.
 
 ```js
 export default {
@@ -434,6 +436,13 @@ export default {
     // the WebView honors `Cache-Control: no-cache` on index.html. Set to false
     // to fall back to a plain reload on gateways sensitive to unknown params
     cacheBust: true,
+    // Graft missing auth params back onto the reload URL from the entry URL
+    // (captured at install time, before any app-side cleanup/pushState).
+    // Typical case: the entry link carries a token while sub-page URLs do not —
+    // a plain reload would lose auth and break the entry flow. E.g. ['token'];
+    // 'all' grafts every missing param; default [] grafts nothing (entry params
+    // may include one-time credentials like OAuth codes — opt in explicitly)
+    reloadParams: ['token'],
   },
 };
 ```
