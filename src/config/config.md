@@ -897,6 +897,38 @@ Using this plugin, you can use class property syntax in your project, enjoying m
 
 :::
 
+## entryTimestampRedirect <Badge type="tip" text=">=1.1.6" />
+
+- **Type**: `boolean`
+- **Default**: `false`
+- **Env**: injected in production builds only (`win dev` is not affected)
+
+Entry-level `timestamp` redirect for `index.html`. Some APP WebViews do not honor HTTP caching semantics (`LOAD_CACHE_ELSE_NETWORK` cache mode, offline-package interception, custom gateway caches): the page loads without issuing any HTML request at all, so a cached stale `index.html` never refreshes and those sessions never see a new release. When enabled, the framework inlines a tiny self-redirect script into the HTML (synchronous, ahead of every business script): it appends a one-time `timestamp` parameter to the current URL → the URL changes → the HTTP cache key misses → the browser must fetch the latest `index.html` from the origin. This is equivalent to having the APP append a random string to the H5 link, but it lands entirely on the H5 side with no APP cooperation required.
+
+Behavior details:
+
+- The parameter name is fixed to `timestamp` (millisecond value) and is inserted **before the first `#`** — the hash is a client-side fragment that never reaches the server and does not participate in the cache key, so appending after `#/home` would be useless; the hash route `#/xxx` is preserved as-is;
+- Navigation uses `location.replace`, producing no extra history entry — the back key goes straight to the previous page;
+- Guard: if the URL already carries a `timestamp` parameter (with or without a value), the script does nothing, preventing an infinite loop;
+- When enabled together with `chunkErrorReload`, the redirect script runs before the fallback script (the fresh document's own guard keeps it from redirecting again).
+
+```js
+export default {
+  entryTimestampRedirect: true,
+};
+```
+
+**Positioning and cost (understand before enabling)**: this option is an **optional add-on** on top of the root-cure trio (`Cache-Control: no-cache` on `index.html`, keeping old versioned files on deploy, and the `chunkErrorReload` fallback) — it is not a cure by itself. It defaults to off because enabling it where no cache-ignoring WebView exists is pure cost: every cold start pays one extra full navigation (a full 200 download of the HTML plus one more RTT; a `no-cache` 304 costs a single header round-trip). Other caveats:
+
+- **No retroactive effect**: users still holding a cached `index.html` from before this script existed get nothing (the code must load before it can run) — it only protects sessions that start afterwards;
+- **URL pollution**: in financial scenarios, verify per entry point that SSO/login redirect whitelists and request-signature checks accept the random query; shared/copied links carry the one-time parameter, and page-level analytics and URL-aggregated logs get fragmented;
+- **Can fail silently**: if a CDN/gateway in front keys its cache on `$uri` (ignoring the query) or strips the query, the redirect stops working with no signal — verify the chain by packet capture before rollout;
+- **Must coexist with `no-cache`**: if the redirected URL's response is heuristically cached and the WebView also ignores `no-cache`, the reload lands on stale HTML (the guard stops it; no infinite loop) — enabling this alone leaves that hole open;
+- **Cannot help in-memory sessions**: SPA route changes issue no HTML request; stale-chunk 404s still need the `chunkErrorReload` fallback;
+- **mpa is not supported** (startup warning): in mpa every page navigation would pay an extra full round-trip, so the cost scales linearly with navigation count.
+
+Deciding whether to enable: turn it on only after packet capture confirms a WebView that loads the page with **no HTML request at all**. To verify the artifact: after `win build`, search `dist/index.html` for `winjs entry-timestamp-redirect` — the script should appear ahead of every business script inside `<head>`.
+
 ## esbuildMinifyIIFE
 
 - **Type**: `boolean`
