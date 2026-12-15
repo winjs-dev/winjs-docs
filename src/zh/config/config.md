@@ -904,6 +904,38 @@ class MyClass {
 
 :::
 
+## entryTimestampRedirect <Badge type="tip" text=">=1.1.6" />
+
+- **类型**：`boolean`
+- **默认值**：`false`
+- **环境**：仅生产构建注入（`win dev` 不注入）
+
+index.html 入口 timestamp 自跳转。部分 APP WebView 不遵守 HTTP 缓存语义（`LOAD_CACHE_ELSE_NETWORK` 缓存模式、离线包拦截、自研网关缓存等），进页面时完全不发 HTML 请求，缓存的旧 `index.html` 长期不更新，发布新版后这些会话拿不到新版本。开启后，框架在 HTML 内联注入一段自跳转脚本（同步执行，早于一切业务脚本）：给当前 URL 追加一次性 `timestamp` 参数 → URL 变了 → HTTP 缓存键失配 → 必定回源拿最新 `index.html`。等效于「让 APP 在 H5 链接后拼随机串」，但 H5 侧独立落地、不需要 APP 配合。
+
+行为细节：
+
+- 参数名固定为 `timestamp`（毫秒级时间戳），拼在第一个 `#` **之前**——hash 是客户端片段，不参与请求、不改变缓存键，拼在 `#/home` 后面毫无作用；hash 路由 `#/xxx` 原样保留；
+- 导航用 `location.replace`，不产生新历史记录，返回键直达上一个页面；
+- 守卫：URL 已带 `timestamp` 参数（无论有无值）即不再跳转，防止无限循环；
+- 与 `chunkErrorReload` 同开时，自跳转脚本先于兜底脚本执行（跳转后由新文档的守卫保证不再跳）。
+
+```js
+export default {
+  entryTimestampRedirect: true,
+};
+```
+
+**定位与代价（务必了解后再开启）**：本配置是治本三件套（`index.html` 的 `Cache-Control: no-cache`、发布侧保留旧版本文件、`chunkErrorReload` 兜底）的**可选叠加项**，不是根治。默认关闭的原因：不存在无视缓存头的 WebView 时开启纯属付出代价——每次冷启动多一次完整导航（HTML 全量 200 下载 + 多一个 RTT；`no-cache` 的 304 只花一次头部往返）。其他代价与限制：
+
+- **不追溯**：对存量缓存中「不含本段代码的旧 index.html」的用户无效（代码必须先被加载才能运行），只保护其后的新会话；
+- **URL 污染**：金融场景务必逐入口验证 SSO/登录回跳的 redirect 白名单、参数签名校验是否拒绝随机 query；分享/复制链接会带一次性参数，埋点页面级口径与按 URL 聚合的日志会被冲散；
+- **可能静默失效**：前置 CDN/网关若按 `$uri`（忽略 query）做缓存键或剥掉 query，方案失效且无感知——上线前抓包实测链路；
+- **需与 `no-cache` 并存**：跳转后的 URL 响应若被启发式缓存且 WebView 又无视 `no-cache`，会拿到旧 HTML（守卫会止住，不会无限循环），单独上反而留下这个洞；
+- **管不了内存会话**：SPA 切路由不发 HTML 请求，旧 chunk 404 仍需 `chunkErrorReload` 兜底；
+- **mpa 不支持**（启动期告警）：mpa 每次页面导航都会额外多一次完整往返，代价随导航次数线性放大。
+
+判定是否需要开启：抓包确认存在「进页面时完全没有 HTML 请求」的 WebView 后再开启。产物验证：`win build` 后在 `dist/index.html` 中搜索 `winjs entry-timestamp-redirect`，脚本应位于 `<head>` 内全部业务脚本之前。
+
 ## esbuildMinifyIIFE
 
 - **类型**：`boolean`
